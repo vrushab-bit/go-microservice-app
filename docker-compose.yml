@@ -1,0 +1,111 @@
+
+services:
+  # PostgreSQL Database (single instance with multiple databases)
+  postgres-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - microservices-network
+
+  # User Service
+  user-service:
+    build:
+      context: .
+      dockerfile: ./services/user-service/Dockerfile
+    environment:
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: postgres-db
+      DB_NAME: user_db
+      HTTP_PORT: 5001
+      GRPC_PORT: 50051
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  # Product Service
+  product-service:
+    build:
+      context: .
+      dockerfile: ./services/product-service/Dockerfile
+    environment:
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: postgres-db
+      DB_NAME: product_db
+      HTTP_PORT: 5002
+      GRPC_PORT: 50052
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  # Order Service
+  order-service:
+    build:
+      context: .
+      dockerfile: ./services/order-service/Dockerfile
+    environment:
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: postgres-db
+      DB_NAME: order_db
+      HTTP_PORT: 5003
+      USER_SERVICE_URL: http://user-service:5001
+      PRODUCT_SERVICE_URL: http://product-service:5002
+      USER_GRPC_HOST: user-service
+      USER_GRPC_PORT: 50051
+      PRODUCT_GRPC_HOST: product-service
+      PRODUCT_GRPC_PORT: 50052
+    depends_on:
+      user-service:
+        condition: service_started
+      product-service:
+        condition: service_started
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - microservices-network
+
+  # API Gateway
+  gateway-service:
+    build:
+      context: .
+      dockerfile: ./services/gateway-service/Dockerfile
+    environment:
+      PORT: 5000
+      USER_SERVICE_URL: http://user-service:5001
+      PRODUCT_SERVICE_URL: http://product-service:5002
+      ORDER_SERVICE_URL: http://order-service:5003
+      USER_GRPC_HOST: user-service
+      USER_GRPC_PORT: 50051
+      PRODUCT_GRPC_HOST: product-service
+      PRODUCT_GRPC_PORT: 50052
+    depends_on:
+      - user-service
+      - product-service
+      - order-service
+    ports:
+      - "8000:5000"
+    networks:
+      - microservices-network
+
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+
